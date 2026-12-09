@@ -26,6 +26,7 @@ pytest -q
 `waiting` -> `serving` -> `served` or `skipped`. A token can also become `cancelled` while waiting or serving.
 
 ## API examples (cURL)
+A Postman collection is included: import `Queueless.postman_collection.json` and run the requests in order on a fresh database.
 ```bash
 # 1. Create a queue (average 5 minutes per customer)
 curl -X POST localhost:8000/queues -H "Content-Type: application/json" \
@@ -73,19 +74,20 @@ curl localhost:8000/queues/1/status
 `queues(id, name, avg_service_minutes, last_token_number)` -
 `counters(id, queue_id, name, status, avg_service_minutes, current_token_id)` -
 `tokens(id, queue_id, number, code, customer_name, priority, status, counter_id, created_at, called_at, finished_at)`
+
 ## Architecture
 
-```mermaid
+mermaid
 flowchart LR
     A[Demo page: index.html] -->|JSON over HTTP| C[FastAPI app: app.py]
     B[cURL / Postman / Swagger /docs] -->|JSON over HTTP| C
     C --> D[Rules: call-next order, state checks, wait estimate]
     D -->|BEGIN IMMEDIATE transactions| E[(SQLite: queueless.db)]
-```
+
 
 ## Database schema
 
-```mermaid
+mermaid
 erDiagram
     QUEUES ||--o{ COUNTERS : has
     QUEUES ||--o{ TOKENS : issues
@@ -116,7 +118,7 @@ erDiagram
         text called_at
         text finished_at
     }
-```
+
 
 ## Token life cycle
 
@@ -136,6 +138,6 @@ stateDiagram-v2
 - **`BEGIN IMMEDIATE` transactions:** issuing a token and calling the next customer lock the database for writing, so two clients can never get the same token number or the same customer.
 - **State checks:** a token can only move along the life cycle above. Any other change returns `409`, which prevents duplicate processing.
 - **Live estimates:** positions and waits are calculated on every request from current data, so they update when a customer or counter changes state.
-- **Wait formula:** if a counter is free the wait is 0. Otherwise, wait = rounds needed x average service time / open counters. 
+- **Waiting time:** if a counter is free the wait is 0. Otherwise it is `rounds needed x average service time / open counters`. It is computed from live data on every request, so positions and waits update when customers or counters change state (cancel, skip, a counter opens or closes). 
 - **Priority:** priority tokens are called before normal ones. Within each group, the lowest token number goes first.
 - **Known limits:** SQLite suits one server. A production system would use PostgreSQL and push updates over WebSockets instead of the page refreshing every 3 seconds.
