@@ -120,7 +120,7 @@ erDiagram
 
 ## Token life cycle
 
-```mermaid
+mermaid
 stateDiagram-v2
     [*] --> waiting: issue token
     waiting --> serving: counter calls next
@@ -128,7 +128,7 @@ stateDiagram-v2
     serving --> skipped: mark skipped
     waiting --> cancelled: cancel
     serving --> cancelled: cancel
-```
+
 
 ## Design decisions
 
@@ -136,6 +136,6 @@ stateDiagram-v2
 - **`BEGIN IMMEDIATE` transactions:** issuing a token and calling the next customer lock the database for writing, so two clients can never get the same token number or the same customer.
 - **State checks:** a token can only move along the life cycle above. Any other change returns `409`, which prevents duplicate processing.
 - **Live estimates:** positions and waits are calculated on every request from current data, so they update when a customer or counter changes state.
-- **Wait formula:** if a counter is free the wait is 0. Otherwise, wait = rounds needed x average service time / open counters. The average blends the queue's configured time with the real times of recently served customers (full weight after 10 served).
+- **Wait formula:** if a counter is free the wait is 0. Otherwise, wait = rounds needed x average service time / open counters. 
 - **Priority:** priority tokens are called before normal ones. Within each group, the lowest token number goes first.
 - **Known limits:** SQLite suits one server. A production system would use PostgreSQL and push updates over WebSockets instead of the page refreshing every 3 seconds.
