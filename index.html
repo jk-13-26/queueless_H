@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queueless</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --mute:#667085; --line:#dfe3e8; --accent:#1f5eff; --ok:#12805c; --warn:#b54708; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14181f; --card:#1d232c; --ink:#e8ecf1; --mute:#9aa4b2; --line:#2f3844; --accent:#6c93ff; --ok:#3ccf9a; --warn:#f0a35e; --bad:#ff7b72; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, Segoe UI, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:960px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { margin:0 0 4px; font-size:26px; }
+  h2 { margin:0 0 10px; font-size:17px; }
+  .sub { color:var(--mute); margin:0 0 18px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  input, select, button { font:inherit; padding:7px 10px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--mute); font-size:13px; }
+  .counter { border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; }
+  .counter .head { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--mute); }
+  .tag.open { color:var(--ok); border-color:var(--ok); }
+  .tag.closed { color:var(--bad); border-color:var(--bad); }
+  .tag.prio { color:var(--warn); border-color:var(--warn); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-weight:600; font-size:13px; }
+  .tablewrap { overflow-x:auto; }
+  .empty { color:var(--mute); padding:6px 0; }
+  #msg { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:9px 14px; border-radius:8px; display:none; max-width:90%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Queueless</h1>
+  <p class="sub">Digital queues, unique tokens, counters and live wait estimates. Updates every 3 seconds.</p>
+
+  <section>
+    <h2>Queue</h2>
+    <div class="row">
+      <select id="queueSelect" aria-label="Choose a queue"></select>
+      <input id="qName" placeholder="New queue name" aria-label="New queue name">
+      <input id="qAvg" type="number" min="1" step="0.5" value="5" style="width:90px" aria-label="Average minutes per customer">
+      <button class="primary" onclick="createQueue()">Create queue</button>
+    </div>
+  </section>
+
+  <div id="workspace" style="display:none">
+    <section>
+      <h2>Overview</h2>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section>
+      <h2>Counters</h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="cName" placeholder="Counter name" aria-label="Counter name">
+        <button onclick="addCounter()">Add counter</button>
+      </div>
+      <div id="counters"></div>
+    </section>
+
+    <section>
+      <h2>Take a token</h2>
+      <div class="row">
+        <input id="tName" placeholder="Customer name" aria-label="Customer name">
+        <label class="row" style="gap:5px"><input id="tPrio" type="checkbox"> Priority</label>
+        <button class="primary" onclick="issueToken()">Issue token</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Waiting list</h2>
+      <div class="tablewrap" id="waiting"></div>
+    </section>
+  </div>
+</main>
+<div id="msg" role="status"></div>
+
+<script>
+let qid = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(text) {
+  const m = $('msg'); m.textContent = text; m.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => m.style.display = 'none', 3500);
+}
+
+async function api(path, method, body) {
+  const r = await fetch(path, { method: method || 'GET', headers: {'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const d = data.detail;
+    toast(typeof d === 'string' ? d : 'Request failed (' + r.status + ')');
+    throw new Error('api');
+  }
+  return data;
+}
+
+async function loadQueues(selectId) {
+  const qs = await api('/queues');
+  const sel = $('queueSelect');
+  sel.innerHTML = qs.length ? qs.map(q => `<option value="${q.id}">${esc(q.name)}</option>`).join('') : '<option value="">No queues yet</option>';
+  if (qs.length) {
+    qid = selectId || (qid && qs.some(q => q.id === qid) ? qid : qs[0].id);
+    sel.value = qid;
+  } else qid = null;
+  $('workspace').style.display = qid ? 'block' : 'none';
+  if (qid) render();
+}
+
+$('queueSelect').onchange = e => { qid = Number(e.target.value); render(); };
+
+async function createQueue() {
+  const name = $('qName').value.trim();
+  if (!name) return toast('Enter a queue name.');
+  const q = await api('/queues', 'POST', { name, avg_service_minutes: Number($('qAvg').value) || 5 });
+  $('qName').value = '';
+  loadQueues(q.id);
+}
+
+async function addCounter() {
+  const name = $('cName').value.trim();
+  if (!name) return toast('Enter a counter name.');
+  await api('/counters', 'POST', { queue_id: qid, name });
+  $('cName').value = ''; render();
+}
+
+async function issueToken() {
+  const name = $('tName').value.trim();
+  if (!name) return toast('Enter the customer name.');
+  const t = await api(`/queues/${qid}/tokens`, 'POST', { customer_name: name, priority: $('tPrio').checked ? 1 : 0 });
+  $('tName').value = ''; $('tPrio').checked = false;
+  toast(`Token ${t.code} issued. Estimated wait: ${t.estimated_wait_minutes} min`);
+  render();
+}
+
+async function act(path, method, body) { try { await api(path, method, body); } catch (e) {} render(); }
+
+async function render() {
+  if (!qid) return;
+  let s;
+  try { s = await api(`/queues/${qid}/status`); } catch (e) { return; }
+  const c = s.counts;
+  $('stats').innerHTML = [['Waiting', c.waiting], ['Serving', c.serving], ['Served', c.served], ['Skipped', c.skipped], ['Cancelled', c.cancelled]]
+    .map(([l, n]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+
+  const byId = Object.fromEntries(s.serving.map(t => [t.id, t]));
+  $('counters').innerHTML = s.counters.length ? s.counters.map(k => {
+    const cur = k.current_token_id ? byId[k.current_token_id] : null;
+    const open = k.status === 'open';
+    return `<div class="counter">
+      <div class="head"><strong>${esc(k.name)}</strong><span class="tag ${k.status}">${k.status}</span></div>
+      <div style="margin-bottom:8px">${cur ? `Serving <strong>${esc(cur.code)}</strong> (${esc(cur.customer_name)})` : '<span class="empty">Free</span>'}</div>
+      <div class="row">
+        <button class="primary" ${open && !cur ? '' : 'disabled'} onclick="act('/counters/${k.id}/call-next','POST')">Call next</button>
+        <button ${cur ? '' : 'disabled'} onclick="act('/tokens/${cur ? cur.id : 0}/serve','POST')">Served</button>
+        <button ${cur ? '' : 'disabled'} onclick="act('/tokens/${cur ? cur.id : 0}/skip','POST')">Skip</button>
+        <button ${cur ? '' : 'disabled'} onclick="act('/tokens/${cur ? cur.id : 0}/cancel','POST')">Cancel</button>
+        <button ${open && cur ? 'disabled' : ''} onclick="act('/counters/${k.id}','PATCH',{status:'${open ? 'closed' : 'open'}'})">${open ? 'Close counter' : 'Open counter'}</button>
+      </div></div>`;
+  }).join('') : '<div class="empty">Add a counter to start calling customers.</div>';
+
+  $('waiting').innerHTML = s.waiting.length ? `<table><thead><tr><th>Token</th><th>Customer</th><th>Position</th><th>Est. wait</th><th></th></tr></thead><tbody>` +
+    s.waiting.map(t => `<tr><td>${esc(t.code)} ${t.priority ? '<span class="tag prio">priority</span>' : ''}</td><td>${esc(t.customer_name)}</td><td>${t.position}</td>
+      <td>${t.no_open_counters ? 'No open counter' : t.estimated_wait_minutes + ' min'}</td>
+      <td><button onclick="act('/tokens/${t.id}/cancel','POST')">Cancel</button></td></tr>`).join('') + '</tbody></table>'
+    : '<div class="empty">Nobody is waiting. Issue a token to add a customer.</div>';
+}
+
+loadQueues();
+setInterval(render, 3000);
+</script>
+</body>
+</html>
