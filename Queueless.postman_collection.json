@@ -1,0 +1,24 @@
+{
+  "info": {
+    "name": "Queueless",
+    "description": "Run requests in order. Assumes a fresh database (queue id 1, counter ids 1 and 2, token ids 1 to 3).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [{ "key": "baseUrl", "value": "http://127.0.0.1:8000" }],
+  "item": [
+    { "name": "1. Create queue", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"name\": \"General OPD\", \"avg_service_minutes\": 5}" }, "url": "{{baseUrl}}/queues" } },
+    { "name": "2. List queues", "request": { "method": "GET", "url": "{{baseUrl}}/queues" } },
+    { "name": "3. Create counter 1", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"queue_id\": 1, \"name\": \"Counter 1\"}" }, "url": "{{baseUrl}}/counters" } },
+    { "name": "4. Create counter 2", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"queue_id\": 1, \"name\": \"Counter 2\"}" }, "url": "{{baseUrl}}/counters" } },
+    { "name": "5. Issue token (Ayesha)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"customer_name\": \"Ayesha\"}" }, "url": "{{baseUrl}}/queues/1/tokens" } },
+    { "name": "6. Issue token (Bilal)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"customer_name\": \"Bilal\"}" }, "url": "{{baseUrl}}/queues/1/tokens" } },
+    { "name": "7. Issue priority token (Sara)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"customer_name\": \"Sara\", \"priority\": 1}" }, "url": "{{baseUrl}}/queues/1/tokens" } },
+    { "name": "8. Token details (position and wait)", "request": { "method": "GET", "url": "{{baseUrl}}/tokens/2" } },
+    { "name": "9. Counter 1 calls next (Sara first)", "request": { "method": "POST", "url": "{{baseUrl}}/counters/1/call-next" } },
+    { "name": "10. Mark token 3 served", "request": { "method": "POST", "url": "{{baseUrl}}/tokens/3/serve" } },
+    { "name": "11. Skip token 1", "request": { "method": "POST", "url": "{{baseUrl}}/tokens/1/skip" } },
+    { "name": "12. Cancel token 2", "request": { "method": "POST", "url": "{{baseUrl}}/tokens/2/cancel" } },
+    { "name": "13. Close counter 2", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"status\": \"closed\"}" }, "url": "{{baseUrl}}/counters/2" } },
+    { "name": "14. Queue status", "request": { "method": "GET", "url": "{{baseUrl}}/queues/1/status" } }
+  ]
+}
